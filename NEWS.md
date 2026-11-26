@@ -3,6 +3,8 @@
 ## 2026-11-26
  - new function topals_fit() added: TOPALS relational model for smoothing
    (small-area, possibly age-grouped) mortality against a standard schedule
+ - new vignette "Small-area mortality with TOPALS" with Danish municipal data
+ - new datasets dk_mun_counts and hmd_std_logmx
 
 ## 2018-08-15
 

@@ -59,7 +59,8 @@ deviations from a standard schedule as a linear spline. Designed for small
 populations (e.g. municipalities) where raw rates are too noisy to use directly.
 }
 \details{
-TOPALS \insertCite{beer2012smoothing}{DemoTools} models single-age log mortality as
+TOPALS was introduced for fertility by \insertCite{beer2011new;textual}{DemoTools}
+and extended to mortality by \insertCite{beer2012smoothing;textual}{DemoTools}. It models single-age log mortality as
 \deqn{\log \mu = s + B \alpha,}{log(mu) = std + B alpha,}
 where \eqn{s} is the standard \code{std}, \eqn{B} is a linear B-spline basis with knots at \code{knot_positions}, and
 \eqn{\alpha} is a vector of offsets from the standard at the knots. Following
@@ -84,7 +85,11 @@ likelihood (with a warning if they contain deaths).
 
 A common choice for \code{std} is a smoothed national or pooled-country schedule. The
 standard itself can be produced by fitting TOPALS to national data with a broader
-(e.g. multi-country) schedule as the standard.
+(e.g. multi-country) schedule as the standard, as in \insertCite{kashnitsky2025nonsurvival;textual}{DemoTools}.
+The vignette \code{vignette("topals_with_demotools", package = "DemoTools")} walks through this
+workflow for Danish municipalities (data in \link{dk_mun_counts} and \link{hmd_std_logmx}).
+For a Bayesian version of TOPALS for areas with defective vital records, see
+\insertCite{schmertmann2018bayesian;textual}{DemoTools}.
 }
 \examples{
 # Standard: Swedish 2010 rates, log-linearly interpolated to single ages 0-99
