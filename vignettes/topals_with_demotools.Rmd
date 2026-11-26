@@ -39,6 +39,9 @@ This vignette reproduces the main workflow of @kashnitsky2025nonsurvival, which 
 
 ```{r libs, message = FALSE}
 library(DemoTools)
+library(dplyr)
+library(tidyr)
+library(purrr)
 library(ggplot2)
 ```
 
@@ -50,12 +53,17 @@ library(ggplot2)
 * `hmd_std_logmx` is a smooth standard schedule of log death rates by sex for ages 0--99. It is derived from the pooled populations of the Human Mortality Database in 2015, with ages above 95 smoothed using the Kannisto model.
 
 ```{r data}
-head(dk_mun_counts)
+glimpse(dk_mun_counts)
 
 # five-year deaths and average population size by municipality
-mun_size <- aggregate(cbind(Deaths, Exposures) ~ id + name,
-                      data = dk_mun_counts, FUN = sum)
-mun_size$pop <- mun_size$Exposures / 5
+mun_size <- dk_mun_counts |>
+  summarise(
+    Deaths = sum(Deaths),
+    Exposures = sum(Exposures),
+    .by = c(id, name)
+  ) |>
+  mutate(pop = Exposures / 5)
+
 summary(mun_size$pop)
 ```
 
@@ -63,7 +71,8 @@ Population sizes range from fewer than 100 people (Christiansø) to more than 60
 
 ```{r sparsity}
 # share of municipality x sex x age cells with zero deaths
-mean(dk_mun_counts$Deaths == 0)
+dk_mun_counts |>
+  summarise(share_zero = mean(Deaths == 0))
 ```
 
 ## Step 1: a national standard
@@ -71,27 +80,33 @@ mean(dk_mun_counts$Deaths == 0)
 The standard should describe the age pattern of mortality that is typical for the country. We get it in two steps: first, we add up all the municipalities to obtain national counts; second, we fit TOPALS to the national data using the pooled HMD schedule as the standard. This gives a smooth Danish schedule, which we then use as the standard for the municipalities.
 
 ```{r dk-standard}
-dk <- aggregate(cbind(Deaths, Exposures) ~ Sex + Age,
-                data = dk_mun_counts, FUN = sum)
-dk <- dk[order(dk$Sex, dk$Age), ]
+hmd_std <- hmd_std_logmx |>
+  rename(hmd = logmx)
 
-dk_std <- do.call(rbind, lapply(c("f", "m"), function(sex) {
-  d   <- dk[dk$Sex == sex, ]
-  hmd <- hmd_std_logmx$logmx[hmd_std_logmx$Sex == sex]
-  fit <- topals_fit(Deaths = d$Deaths, Exposures = d$Exposures, std = hmd)
-  data.frame(Sex = sex, Age = fit$Age,
-             raw = log(d$Deaths / d$Exposures),
-             hmd = hmd,
-             logmx = fit$logmx)
-}))
+dk_std <- dk_mun_counts |>
+  summarise(
+    Deaths = sum(Deaths),
+    Exposures = sum(Exposures),
+    .by = c(Sex, Age)
+  ) |>
+  left_join(hmd_std, by = c("Sex", "Age")) |>
+  arrange(Sex, Age) |>
+  mutate(
+    raw = log(Deaths / Exposures),
+    logmx = topals_fit(Deaths, Exposures, std = hmd)$logmx,
+    .by = Sex
+  )
 ```
 
 ```{r dk-standard-plot, fig.cap = "Danish national log death rates, 2015-19: observed (points), HMD standard (dashed), and TOPALS fit used as the Danish standard (solid)."}
-ggplot(dk_std, aes(Age)) +
+sex_labels <- as_labeller(c(f = "Females", m = "Males"))
+
+dk_std |>
+  ggplot(aes(Age)) +
   geom_point(aes(y = raw), colour = "grey55", size = 0.8) +
   geom_line(aes(y = hmd), linetype = 2) +
   geom_line(aes(y = logmx), colour = "#B5223B", linewidth = 0.9) +
-  facet_wrap(~ Sex, labeller = labeller(Sex = c(f = "Females", m = "Males"))) +
+  facet_wrap(vars(Sex), labeller = sex_labels) +
   labs(y = "log death rate") +
   theme_minimal()
 ```
@@ -100,41 +115,54 @@ Even at the national level, the observed single-age rates of a country of six mi
 
 ## Step 2: fitting one municipality
 
-To fit a municipality, we pass its deaths and exposures together with the national standard for the same sex. The helper below does that for one municipality-sex subset of `dk_mun_counts`.
+To fit a municipality, we pass its deaths and exposures together with the national standard for the same sex. We first attach the standard to the municipal data as a column `std`. Then, because `topals_fit()` returns one fitted value per single year of age, it can be called inside a grouped `mutate()`. The small wrapper below returns the fitted log rates and their standard errors as a data frame, which `mutate()` unpacks into columns.
 
 ```{r helper}
-fit_mun <- function(d, ...) {
-  std <- dk_std$logmx[dk_std$Sex == d$Sex[1]]
-  topals_fit(Deaths = d$Deaths, Exposures = d$Exposures, std = std, ...)
+mun_std <- dk_mun_counts |>
+  left_join(
+    dk_std |> select(Sex, Age, std = logmx),
+    by = c("Sex", "Age")
+  ) |>
+  arrange(id, Sex, Age)
+
+topals_cols <- function(Deaths, Exposures, std, ...) {
+  fit <- topals_fit(Deaths, Exposures, std, ...)
+  tibble(
+    logmx = fit$logmx,
+    se = fit$logmx_se,
+    converged = fit$converged
+  )
 }
 ```
 
 Let us compare Copenhagen, the largest municipality, with Læsø, an island municipality with about 1,800 inhabitants.
 
 ```{r two-mun}
-show <- c("101", "825") # Copenhagen, Læsø
-two_mun <- do.call(rbind, lapply(show, function(i) {
-  d   <- dk_mun_counts[dk_mun_counts$id == i & dk_mun_counts$Sex == "m", ]
-  fit <- fit_mun(d)
-  data.frame(name = d$name[1], Age = fit$Age,
-             raw = ifelse(d$Deaths > 0, log(d$Deaths / d$Exposures), NA),
-             std = fit$std,
-             logmx = fit$logmx,
-             lower = fit$logmx - 2 * fit$logmx_se,
-             upper = fit$logmx + 2 * fit$logmx_se,
-             label = sprintf("%s: %d deaths to %s person-years", d$name[1],
-                             sum(d$Deaths),
-                             format(round(sum(d$Exposures)), big.mark = ",")))
-}))
+two_mun <- mun_std |>
+  filter(id %in% c("101", "825"), Sex == "m") |> # Copenhagen, Læsø
+  mutate(
+    topals_cols(Deaths, Exposures, std),
+    raw = if_else(Deaths > 0, log(Deaths / Exposures), NA),
+    lower = logmx - 2 * se,
+    upper = logmx + 2 * se,
+    label = sprintf(
+      "%s: %d deaths to %s person-years",
+      name,
+      sum(Deaths),
+      format(round(sum(Exposures)), big.mark = ",")
+    ),
+    .by = id
+  )
 ```
 
 ```{r two-mun-plot, warning = FALSE, fig.cap = "Male log death rates in Copenhagen and Læsø, 2015-19: observed (points), Danish standard (black line), and TOPALS fit with an approximate 95% interval (coloured line and band). Ages with zero deaths are not shown."}
-ggplot(two_mun, aes(Age)) +
+two_mun |>
+  ggplot(aes(Age)) +
   geom_ribbon(aes(ymin = lower, ymax = upper), fill = "#33BABA", alpha = 0.25) +
   geom_point(aes(y = raw), colour = "grey45", size = 0.9) +
   geom_line(aes(y = std), linewidth = 0.4) +
   geom_line(aes(y = logmx), colour = "#33BABA", linewidth = 1.1) +
-  facet_wrap(~ label) +
+  facet_wrap(vars(label)) +
   coord_cartesian(ylim = c(-12, 0)) +
   labs(y = "log death rate") +
   theme_minimal()
@@ -147,15 +175,24 @@ In Copenhagen, there are enough deaths for the fit to depart from the national s
 Small-area data are often published only in age groups. `topals_fit()` accepts any set of age-group boundaries through `age_group_bounds`. The likelihood is then evaluated for the grouped counts, but the fitted schedule is still by single year of age.
 
 ```{r grouped}
-laeso  <- dk_mun_counts[dk_mun_counts$id == "825" & dk_mun_counts$Sex == "m", ]
-bounds <- c(0, 1, seq(5, 100, by = 5))
-grp    <- findInterval(laeso$Age, bounds)
+laeso <- mun_std |>
+  filter(id == "825", Sex == "m")
 
-fit_1 <- fit_mun(laeso)
+bounds <- c(0, 1, seq(5, 100, by = 5))
+
+laeso_5 <- laeso |>
+  mutate(age_group = bounds[findInterval(Age, bounds)]) |>
+  summarise(
+    Deaths = sum(Deaths),
+    Exposures = sum(Exposures),
+    .by = age_group
+  )
+
+fit_1 <- topals_fit(laeso$Deaths, laeso$Exposures, std = laeso$std)
 fit_5 <- topals_fit(
-  Deaths    = tapply(laeso$Deaths, grp, sum),
-  Exposures = tapply(laeso$Exposures, grp, sum),
-  std       = fit_1$std,
+  laeso_5$Deaths,
+  laeso_5$Exposures,
+  std = laeso$std,
   age_group_bounds = bounds
 )
 
@@ -175,22 +212,21 @@ Next we fit TOPALS to every municipality and sex and summarize each fitted sched
 Following @kashnitsky2025nonsurvival, we exclude Christiansø (fewer than 100 inhabitants). We also compute $_{15}q_{50}$ directly from the raw rates for comparison.
 
 ```{r all-mun}
-mun    <- dk_mun_counts[dk_mun_counts$id != "411", ]
-groups <- split(mun, list(mun$id, mun$Sex), drop = TRUE)
+q5065 <- function(mx, Age) {
+  1 - exp(-sum(mx[Age >= 50 & Age < 65]))
+}
 
-q5065 <- function(mx, Age) 1 - exp(-sum(mx[Age >= 50 & Age < 65]))
-
-res <- do.call(rbind, lapply(groups, function(d) {
-  fit <- fit_mun(d)
-  lt  <- lt_single_mx(nMx = fit$mx, Age = fit$Age, Sex = d$Sex[1])
-  data.frame(id = d$id[1], name = d$name[1], Sex = d$Sex[1],
-             pop       = sum(d$Exposures) / 5,
-             converged = fit$converged,
-             e0        = lt$ex[1],
-             q5065     = q5065(fit$mx, fit$Age),
-             q5065_raw = q5065(d$Deaths / d$Exposures, d$Age))
-}))
-rownames(res) <- NULL
+res <- mun_std |>
+  filter(id != "411") |> # Christiansø
+  mutate(topals_cols(Deaths, Exposures, std), .by = c(id, Sex)) |>
+  summarise(
+    pop = sum(Exposures) / 5,
+    converged = all(converged),
+    e0 = lt_single_mx(nMx = exp(logmx), Age = Age, Sex = first(Sex))$ex[1],
+    q5065 = q5065(exp(logmx), Age),
+    q5065_raw = q5065(Deaths / Exposures, Age),
+    .by = c(id, name, Sex)
+  )
 
 all(res$converged)
 ```
@@ -198,30 +234,46 @@ all(res$converged)
 How much does TOPALS change the raw estimates? Because $_{15}q_{50}$ adds up fifteen single-age rates, the raw values are already fairly stable, so the changes are moderate. They are, however, concentrated where the data are thinnest:
 
 ```{r adjustment}
-res$size <- cut(res$pop, c(0, 5e3, 2e4, 5e4, Inf),
-                labels = c("< 5k", "5k-20k", "20k-50k", "> 50k"))
-adj <- aggregate(cbind(mean_abs_change = abs(q5065 - q5065_raw)) ~ Sex + size,
-                 data = res, FUN = mean)
+res <- res |>
+  mutate(
+    size = cut(
+      pop,
+      breaks = c(0, 5e3, 2e4, 5e4, Inf),
+      labels = c("< 5k", "5k-20k", "20k-50k", "> 50k")
+    )
+  )
+
+adj <- res |>
+  summarise(
+    mean_abs_change = mean(abs(q5065 - q5065_raw)),
+    .by = c(Sex, size)
+  ) |>
+  arrange(Sex, size)
+
 knitr::kable(adj, digits = 4)
 
 # spread of the estimates across municipalities
-aggregate(cbind(raw = q5065_raw, TOPALS = q5065) ~ Sex, data = res, FUN = sd)
+res |>
+  summarise(raw = sd(q5065_raw), TOPALS = sd(q5065), .by = Sex)
 ```
 
 In municipalities with a male population below 5,000, TOPALS changes male $_{15}q_{50}$ by `r round(adj$mean_abs_change[adj$Sex == "m" & adj$size == "< 5k"], 3)` on average, compared with `r round(adj$mean_abs_change[adj$Sex == "m" & adj$size == "> 50k"], 3)` where it is above 50,000. The changes mostly pull extreme values towards the centre, so the spread of male estimates across municipalities shrinks by about `r round(100 * (1 - sd(res$q5065[res$Sex == "m"]) / sd(res$q5065_raw[res$Sex == "m"])))`%. In the figure below, each arrow starts at the raw estimate and ends at the TOPALS estimate.
 
 ```{r shrinkage, fig.cap = "Probability of dying between ages 50 and 65 in Danish municipalities, 2015-19, by population size. Arrows run from the raw estimate to the TOPALS estimate; the dashed line is the national value."}
-nat <- aggregate(cbind(q = logmx) ~ Sex, data = dk_std,
-                 FUN = function(l) q5065(exp(l), 0:99))
+nat <- dk_std |>
+  summarise(q = q5065(exp(logmx), Age), .by = Sex)
 
-ggplot(res, aes(pop)) +
+res |>
+  ggplot(aes(pop)) +
   geom_hline(data = nat, aes(yintercept = q), linetype = 2, colour = "grey40") +
-  geom_segment(aes(xend = pop, y = q5065_raw, yend = q5065),
-               colour = "grey55",
-               arrow = arrow(length = unit(0.12, "cm"), type = "closed")) +
+  geom_segment(
+    aes(xend = pop, y = q5065_raw, yend = q5065),
+    colour = "grey55",
+    arrow = arrow(length = unit(0.12, "cm"), type = "closed")
+  ) +
   geom_point(aes(y = q5065), colour = "#B5223B", size = 1.2) +
-  scale_x_log10(labels = function(x) format(x, big.mark = ",", scientific = FALSE)) +
-  facet_wrap(~ Sex, labeller = labeller(Sex = c(f = "Females", m = "Males"))) +
+  scale_x_log10(labels = \(x) format(x, big.mark = ",", scientific = FALSE)) +
+  facet_wrap(vars(Sex), labeller = sex_labels) +
   labs(x = "Average population size by sex (log scale)", y = "15q50") +
   theme_minimal()
 ```
@@ -229,10 +281,13 @@ ggplot(res, aes(pop)) +
 The municipalities with the lowest and highest male risk of dying before pension age:
 
 ```{r ranking}
-males <- res[res$Sex == "m", ]
-males <- males[order(males$q5065), c("name", "pop", "e0", "q5065")]
-males$pop <- round(males$pop)
-knitr::kable(rbind(head(males, 5), tail(males, 5)), digits = 3, row.names = FALSE)
+males <- res |>
+  filter(Sex == "m") |>
+  arrange(q5065) |>
+  transmute(name, pop = round(pop), e0, q5065)
+
+bind_rows(slice_head(males, n = 5), slice_tail(males, n = 5)) |>
+  knitr::kable(digits = 3)
 ```
 
 ## Uncertainty
@@ -240,22 +295,33 @@ knitr::kable(rbind(head(males, 5), tail(males, 5)), digits = 3, row.names = FALS
 `topals_fit()` returns approximate standard errors of the fitted log rates (`logmx_se`, used for the bands above) and the covariance matrix of the spline offsets (`covar`). For summary measures such as $e_0$ or $_{15}q_{50}$, a simple and robust alternative is the Poisson bootstrap used in @kashnitsky2025nonsurvival. We resample the death counts from a Poisson distribution, refit TOPALS to each sample, and take quantiles of the resulting indicator. Here we do this for four municipalities of very different sizes.
 
 ```{r bootstrap}
+sim_q5065 <- function(d, n_sim = 200) {
+  map_dbl(seq_len(n_sim), \(i) {
+    deaths <- rpois(nrow(d), d$Deaths)
+    fit <- topals_fit(deaths, d$Exposures, std = d$std)
+    q5065(fit$mx, d$Age)
+  })
+}
+
 set.seed(2025)
 boot_ids <- c("101", "561", "492", "825") # Copenhagen, Esbjerg, Ærø, Læsø
 
-boot <- do.call(rbind, lapply(boot_ids, function(i) {
-  d <- dk_mun_counts[dk_mun_counts$id == i & dk_mun_counts$Sex == "m", ]
-  sims <- replicate(200, {
-    d$Deaths <- stats::rpois(nrow(d), d$Deaths)
-    fit <- fit_mun(d)
-    q5065(fit$mx, fit$Age)
-  })
-  data.frame(name   = d$name[1],
-             pop    = round(sum(d$Exposures) / 5),
-             q5065  = q5065(fit_mun(d)$mx, d$Age),
-             lower  = unname(stats::quantile(sims, 0.025)),
-             upper  = unname(stats::quantile(sims, 0.975)))
-}))
+boot <- mun_std |>
+  filter(id %in% boot_ids, Sex == "m") |>
+  arrange(match(id, boot_ids), Age) |>
+  nest(.by = c(id, name)) |>
+  mutate(
+    pop = map_dbl(data, \(d) round(sum(d$Exposures) / 5)),
+    q5065 = map_dbl(data, \(d) {
+      fit <- topals_fit(d$Deaths, d$Exposures, std = d$std)
+      q5065(fit$mx, d$Age)
+    }),
+    sims = map(data, sim_q5065),
+    lower = map_dbl(sims, \(x) quantile(x, 0.025, names = FALSE)),
+    upper = map_dbl(sims, \(x) quantile(x, 0.975, names = FALSE))
+  ) |>
+  select(name, pop, q5065, lower, upper)
+
 knitr::kable(boot, digits = 3)
 ```
 
@@ -266,16 +332,26 @@ The 95% interval for Copenhagen is narrow. For Læsø it runs from `r round(boot
 The main modelling choices are the knot positions and the penalty precision. Larger values of `penalty_precision` force the fitted schedule closer to the shape of the standard; smaller values let it follow the data more freely. In Læsø, which recorded no deaths below age 50, a weak penalty lets child and young-adult mortality drop well below the standard. The default knots, `c(0, 1, 10, 20, 40, 70)`, follow @gonzaga2016estimating.
 
 ```{r tuning, fig.cap = "Male log death rates in Læsø with different penalty precisions. Points are observed rates; ages with zero deaths are not shown."}
-tune <- do.call(rbind, lapply(c(0.2, 2, 20), function(p) {
-  fit <- fit_mun(laeso, penalty_precision = p)
-  data.frame(Age = fit$Age, logmx = fit$logmx, penalty = format(p))
-}))
+laeso_raw <- laeso |>
+  filter(Deaths > 0) |>
+  mutate(logmx = log(Deaths / Exposures))
 
-ggplot(tune, aes(Age, logmx, colour = penalty)) +
-  geom_point(data = subset(data.frame(Age = laeso$Age,
-                                      logmx = log(laeso$Deaths / laeso$Exposures)),
-                           is.finite(logmx)),
-             colour = "grey55", size = 0.9) +
+tune <- laeso |>
+  cross_join(tibble(penalty = c(0.2, 2, 20))) |>
+  mutate(
+    logmx = topals_fit(
+      Deaths,
+      Exposures,
+      std,
+      penalty_precision = first(penalty)
+    )$logmx,
+    .by = penalty
+  ) |>
+  mutate(penalty = factor(penalty))
+
+tune |>
+  ggplot(aes(Age, logmx, colour = penalty)) +
+  geom_point(data = laeso_raw, colour = "grey55", size = 0.9) +
   geom_line(linewidth = 0.9) +
   coord_cartesian(ylim = c(-12, 0)) +
   scale_colour_manual(values = c("#33BABA", "#B5223B", "#4B4B8F")) +
