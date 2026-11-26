@@ -53,6 +53,10 @@ reference:
       -  '`lt_abridged2single`'
       -  '`lt_ambiguous`'
       -  '`lt_smooth_ambiguous`'
+  - title: "Mortality smoothing"
+    desc: Functions to estimate smooth mortality schedules from sparse data
+    contents:
+      - '`topals_fit`'
   - title: "Interpolation"
     desc: Functions to interpolate counts
     contents:

@@ -54,6 +54,7 @@ Imports:
     ungroup (>= 1.4.2),
     dplyr,
     stats,
+    splines,
     httr, 
     jsonlite, 
     purrr, 
