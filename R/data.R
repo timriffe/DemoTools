@@ -444,3 +444,45 @@
 #'     }
 #' @source UN spreadsheet "UNPD_Migration Age Profiles.xlsx"
 "mig_un_families"
+#' Danish municipal deaths and exposures, 2015-2019
+#'
+#' Death counts and person-years of exposure by municipality, sex and single
+#' year of age, pooled over 2015-2019, for the 99 Danish municipalities. Used in
+#' the TOPALS vignette, see `vignette("topals_with_demotools", package = "DemoTools")`.
+#' @docType data
+#' @format
+#'   A data frame with 19800 rows and 6 columns:
+#'   \describe{
+#'     \item{id}{Municipality code (character).}
+#'     \item{name}{Municipality name.}
+#'     \item{Sex}{Females \code{"f"} and males \code{"m"}.}
+#'     \item{Age}{Single years of age 0 to 99. Age 99 is a closed age group; deaths and exposures above age 99 are not included.}
+#'     \item{Deaths}{Number of deaths over the five years.}
+#'     \item{Exposures}{Person-years of exposure over the five years. Zero exposures were set to 1 in the source data.}
+#'     }
+#' @source Statistics Denmark, tables FOD207 (deaths) and BY2 (population), via the replication materials of
+#' Kashnitsky, I. (2025). Non-Survival to Pension Age in Denmark and Sweden: A Sub-National Investigation.
+#' Population, Space and Place, 31(4), e70046. \doi{10.1002/psp.70046}.
+#' <https://github.com/ikashnitsky/mun-non-surv>
+"dk_mun_counts"
+
+#' Pooled HMD log-mortality standard, 2015
+#'
+#' A smooth single-age schedule of log death rates by sex, obtained by pooling
+#' deaths and exposures of Human Mortality Database populations in 2015, with
+#' rates above age 95 smoothed using the Kannisto model. Eastern European
+#' populations (BGR, BLR, CZE, HRV, HUN, LTU, LVA, POL, RUS, SVK, SVN, UKR),
+#' CHL, HKG, ISR, KOR, TWN and duplicate sub-populations (DEUTE, DEUTW,
+#' FRACNP, GBRCENW, NZL_MA, NZL_NP) are excluded. Intended as a standard for
+#' [topals_fit()].
+#' @docType data
+#' @format
+#'   A data frame with 300 rows and 3 columns:
+#'   \describe{
+#'     \item{Sex}{Both sexes \code{"b"}, females \code{"f"} and males \code{"m"}.}
+#'     \item{Age}{Single years of age 0 to 99.}
+#'     \item{logmx}{Natural logarithm of the death rate.}
+#'     }
+#' @source Human Mortality Database <https://mortality.org>, via the replication materials of
+#' Kashnitsky (2025), \doi{10.1002/psp.70046}. <https://github.com/ikashnitsky/mun-non-surv>
+"hmd_std_logmx"

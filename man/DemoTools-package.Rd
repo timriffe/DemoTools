@@ -20,6 +20,7 @@ Useful links:
 
 Authors:
 \itemize{
+  \item Tim Riffe \email{tim.riffe@gmail.com} (\href{https://orcid.org/0000-0002-2673-4622}{ORCID})
   \item José Manuel Aburto (\href{https://orcid.org/0000-0002-2926-6879}{ORCID})
   \item Ilya Kashnitsky (\href{https://orcid.org/0000-0003-1835-8687}{ORCID})
   \item Monica Alexander (\href{https://orcid.org/0000-0002-8135-3435}{ORCID})

@@ -53,6 +53,10 @@ reference:
       -  '`lt_abridged2single`'
       -  '`lt_ambiguous`'
       -  '`lt_smooth_ambiguous`'
+  - title: "Mortality smoothing"
+    desc: Functions to estimate smooth mortality schedules from sparse data
+    contents:
+      - '`topals_fit`'
   - title: "Interpolation"
     desc: Functions to interpolate counts
     contents:
@@ -92,6 +96,8 @@ reference:
   - title: "Datasets"
     contents:      
       - starts_with("pop")
+      - '`dk_mun_counts`'
+      - '`hmd_std_logmx`'
   - title: "Auxiliary population structure functions"
     contents:      
       - '`basepop_five`'
@@ -159,6 +165,8 @@ navbar:
         href: articles/lifetables_with_demotools.html
       - text: Model migration
         href: articles/migration_with_demotools.html
+      - text: Small-area mortality with TOPALS
+        href: articles/topals_with_demotools.html
     - text: "Case study"
       href: articles/case_study_1.html        
     - text: "Functions"

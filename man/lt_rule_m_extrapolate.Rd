@@ -17,7 +17,10 @@ lt_rule_m_extrapolate(
 \arguments{
 \item{mx}{Vector or matrix of age specific death-rates.}
 
-\item{x}{Vector of ages at the beginning of the age interval.}
+\item{x}{Numeric vector of ages at the beginning of each age interval. 
+For a full life table, use single-year ages (e.g., \code{0:110}). 
+For an abridged life table, use the lower bound of each interval 
+(e.g., \code{c(0, 1, 5, 10, ..., 110)}).}
 
 \item{x_fit}{Ages to be considered in estimating the mortality model parameters.
 \code{x_fit} can be a subset of \code{x}. However, after the model is identifies
