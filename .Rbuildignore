@@ -32,3 +32,4 @@ version_lookup.R
 version_lookup.csv
 .gitsum
 Presentations
+^\.posit/assistant$

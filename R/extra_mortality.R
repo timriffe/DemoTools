@@ -130,29 +130,41 @@
 
 #' @author Marius D. Pascariu <rpascariu@@outlook.com>
 #' @export
-lt_rule_m_extrapolate <- function(mx,
-                                  x,
-                                  x_fit = x,
-                                  x_extr,
-                                  law = "kannisto",
-                                  opt.method = "LF2",
-                                  ...) {
+lt_rule_m_extrapolate <- function(
+  mx,
+  x,
+  x_fit = x,
+  x_extr,
+  law = "kannisto",
+  opt.method = "LF2",
+  ...
+) {
   dm <- dim(mx)
-  if (length(dm) == 1 | (length(mx) == 2 & any(dm == 1))){
+  if (length(dm) == 1 | (length(mx) == 2 & any(dm == 1))) {
     mx <- c(mx)
   }
-  all_the_laws_we_care_about <- c("kannisto",
-                                  "kannisto_makeham",
-                                  "makeham",
-                                  "gompertz",
-                                  "ggompertz",
-                                  "beard",
-                                  "beard_makeham",
-                                  "quadratic")
+  all_the_laws_we_care_about <- c(
+    "kannisto",
+    "kannisto_makeham",
+    "makeham",
+    "gompertz",
+    "ggompertz",
+    "beard",
+    "beard_makeham",
+    "quadratic"
+  )
   law <- match.arg(law, choices = all_the_laws_we_care_about)
-  
-  opt.choices <- c("poissonL","LF2", "LF1", "LF3",
-                   "LF4", "LF5", "LF6", "binomialL")
+
+  opt.choices <- c(
+    "poissonL",
+    "LF2",
+    "LF1",
+    "LF3",
+    "LF4",
+    "LF5",
+    "LF6",
+    "binomialL"
+  )
   opt.method <- match.arg(opt.method, opt.choices)
   # Save the input
   input <- as.list(environment())
@@ -166,47 +178,57 @@ lt_rule_m_extrapolate <- function(mx,
     opt.method = opt.method,
     ...
   )
-  
-  if (!is.null(M$opt.diagnosis)){
-    if( M$opt.diagnosis$convergence != 0){
-      warning("Extrapolation failed to converge\nFalling back to Gompertz with starting parameters:\n parS = c(A = 0.005, B = 0.13))",
-              immediate. = TRUE)
-     
-      parS <- c(A = 0.005, B = 0.13)
-      law  <- "gompertz"
-      M  <- MortalityLaw(
-        x = x,
-        mx = mx,
-        fit.this.x = x_fit,
-        law = law,
-        parS = parS,
-        ...)
-      }
+
+  need_fallback <- FALSE
+  if (!is.null(M$opt.diagnosis)) {
+    if (M$opt.diagnosis$convergence != 0) {
+      need_fallback <- TRUE
+    }
   }
-  
+  # Also check for NaN in fitted values (e.g., Kannisto with extreme B)
+  if (any(is.nan(M$fitted.values)) || any(is.infinite(M$fitted.values))) {
+    need_fallback <- TRUE
+  }
+
+  if (need_fallback) {
+    warning(
+      "Extrapolation failed to converge or produced invalid fitted values\nFalling back to Gompertz with starting parameters:\n parS = c(A = 0.005, B = 0.13))",
+      immediate. = TRUE
+    )
+
+    parS <- c(A = 0.005, B = 0.13)
+    law <- "gompertz"
+    M <- MortalityLaw(
+      x = x,
+      mx = mx,
+      fit.this.x = x_fit,
+      law = law,
+      parS = parS,
+      ...
+    )
+  }
+
   # TR: this will fail if a matrix is given where we only x_extr for 1 age.
   chop <- FALSE
-  if (length(x_extr) == 1){
+  if (length(x_extr) == 1) {
     chop <- TRUE
     x_extr <- c(x_extr, x_extr + 1)
   }
-  pv <- predict(object = M,
-                x = x_extr)
- if (chop){
-   pv <- pv[1]
-   x_extr <- x_extr[1]
- }
+  pv <- predict(object = M, x = x_extr)
+  if (chop) {
+    pv <- pv[1]
+    x_extr <- x_extr[1]
+  }
   # which ages are not to be replaced with fitted values?
-  L  <- !(x %in% x_extr)
+  L <- !(x %in% x_extr)
 
   # Create the output object
   if (is.vector(mx)) {
-    names(mx)    <- x
-    values       <- c(mx[L], pv)
-
+    names(mx) <- x
+    values <- c(mx[L], pv)
   } else {
     rownames(mx) <- x
-    values       <- rbind(mx[L, ], pv)
+    values <- rbind(mx[L, ], pv)
   }
 
   # Exit
@@ -219,7 +241,6 @@ lt_rule_m_extrapolate <- function(mx,
   out <- structure(class = "lt_rule_m_extrapolate", out)
   return(out)
 }
-
 
 # Not used internally, so deprecating without notice
 # #' Print function for extra_mortality method

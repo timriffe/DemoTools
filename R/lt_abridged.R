@@ -49,7 +49,7 @@
 #'   * Age integer. Lower bound of abridged age class
 #'   * AgeInt integer. Age class widths.
 #'   * nMx numeric. Age-specific central death rates.
-#'   * nAx numeric. Average time spent in interval by those deceased in interval. 
+#'   * nAx numeric. Average time spent in interval by those deceased in interval.
 #'   * nqx numeric. Age-specific conditional death probabilities.
 #'   * lx numeric. Lifetable survivorship
 #'   * ndx numeric. Lifetable deaths distribution.
@@ -57,7 +57,7 @@
 #'   * Sx numeric. Survivor ratios in uniform 5-year age groups.
 #'   * Tx numeric. Lifetable total years left to live above age x.
 #'   * ex numeric. Age-specific remaining life expectancy.
-#' 
+#'
 #' @references
 #' \insertRef{greville1977short}{DemoTools}
 #' \insertRef{un1982model}{DemoTools}
@@ -162,77 +162,90 @@
 #' 		OAnew = 60,
 #'  		a0rule ="cd")
 
-lt_abridged <- function(Deaths = NULL,
-                  Exposures = NULL,
-                  nMx = NULL,
-                  nqx = NULL,
-                  lx = NULL,
-                  Age,
-                  AgeInt = age2int(Age = Age, OAvalue = 5),
-                  radix = 1e5,
-                  # redesign backwards from the ax args. Possibly add some options here?
-                  axmethod = "pas", 
-                  a0rule = "ak", 
-                  Sex = "m", 
-                  IMR = NA, 
-                  region = "w", 
-                  mod = TRUE,
-                  SRB = 1.05,
-                  OAG = TRUE,
-                  OAnew = max(Age),
-                  extrapLaw = NULL,
-                  extrapFrom = max(Age),
-                  extrapFit = NULL,
-                  ...) {
-  
+lt_abridged <- function(
+  Deaths = NULL,
+  Exposures = NULL,
+  nMx = NULL,
+  nqx = NULL,
+  lx = NULL,
+  Age,
+  AgeInt = age2int(Age = Age, OAvalue = 5),
+  radix = 1e5,
+  # redesign backwards from the ax args. Possibly add some options here?
+  axmethod = "pas",
+  a0rule = "ak",
+  Sex = "m",
+  IMR = NA,
+  region = "w",
+  mod = TRUE,
+  SRB = 1.05,
+  OAG = TRUE,
+  OAnew = max(Age),
+  extrapLaw = NULL,
+  extrapFrom = max(Age),
+  extrapFit = NULL,
+  ...
+) {
   # some handy name coercion
-  a0rule <- case_when(a0rule == "Andreev-Kingkade" ~ "ak",
-                      a0rule == "Coale-Demeny" ~ "cd",
-                      TRUE ~ a0rule)
-  axmethod <- case_when(axmethod == "UN (Greville)" ~ "un",
-                        axmethod == "PASEX" ~ "pas",
-                        TRUE ~ axmethod)
-  Sex <- substr(Sex, 1, 1) |> 
+  a0rule <- case_when(
+    a0rule == "Andreev-Kingkade" ~ "ak",
+    a0rule == "Coale-Demeny" ~ "cd",
+    TRUE ~ a0rule
+  )
+  axmethod <- case_when(
+    axmethod == "UN (Greville)" ~ "un",
+    axmethod == "PASEX" ~ "pas",
+    TRUE ~ axmethod
+  )
+  Sex <- substr(Sex, 1, 1) |>
     tolower()
   Sex <- ifelse(Sex == "t", "b", Sex)
-  
-  region <-  substr(region, 1, 1) |> 
+
+  region <- substr(region, 1, 1) |>
     tolower()
-  if (!is.null(extrapLaw)){
+  if (!is.null(extrapLaw)) {
     extrapLaw <- tolower(extrapLaw)
   }
 
-  
   # now we check args
-  axmethod <- match.arg(axmethod, choices = c("pas","un"))
-  Sex      <- match.arg(Sex, choices = c("m","f","b"))
-  a0rule   <- match.arg(a0rule, choices = c("ak","cd"))
-  
-  if (!is.null(extrapLaw)){
-    extrapLaw      <- tolower(extrapLaw)
-    extrapLaw      <- match.arg(extrapLaw, choices = c("kannisto",
-                                                       "kannisto_makeham",
-                                                       "makeham",
-                                                       "gompertz",
-                                                       "ggompertz",
-                                                       "beard",
-                                                       "beard_makeham",
-                                                       "quadratic"
-    ))
+  axmethod <- match.arg(axmethod, choices = c("pas", "un"))
+  Sex <- match.arg(Sex, choices = c("m", "f", "b"))
+  a0rule <- match.arg(a0rule, choices = c("ak", "cd"))
+
+  if (!is.null(extrapLaw)) {
+    extrapLaw <- tolower(extrapLaw)
+    extrapLaw <- match.arg(
+      extrapLaw,
+      choices = c(
+        "kannisto",
+        "kannisto_makeham",
+        "makeham",
+        "gompertz",
+        "ggompertz",
+        "beard",
+        "beard_makeham",
+        "quadratic"
+      )
+    )
   } else {
-      extrapLaw <- ifelse(max(Age)>=90, "kannisto","makeham")
+    extrapLaw <- ifelse(max(Age) >= 90, "kannisto", "makeham")
   }
 
-  region   <- match.arg(region, choices = c("w","n","s","e"))
+  region <- match.arg(region, choices = c("w", "n", "s", "e"))
   # ages must be abridged.
   stopifnot(is_abridged(Age))
 
-  if (is.null(extrapFit)){
-    maxAclosed <- ifelse(OAG, Age[which.max(Age)-1],max(Age))
-    if (maxAclosed < 85){
-      extrapFit  <- Age[Age >= (maxAclosed - 20) & Age <= maxAclosed]
+  if (is.null(extrapFit)) {
+    maxAclosed <- ifelse(OAG, Age[which.max(Age) - 1], max(Age))
+    if (maxAclosed < 85) {
+      extrapFit <- Age[Age >= (maxAclosed - 20) & Age <= maxAclosed]
     } else {
-      extrapFit  <- Age[Age >= 60 & Age <= maxAclosed]
+      extrapFit <- Age[Age >= 60 & Age <= maxAclosed]
+    }
+    # Include the open age group in the fitting range to ensure
+    # the extrapolation model (e.g. Kannisto) has the terminal age
+    if (OAG && !max(Age) %in% extrapFit) {
+      extrapFit <- c(extrapFit, max(Age))
     }
   } else {
     stopifnot(all(extrapFit %in% Age))
@@ -248,19 +261,19 @@ lt_abridged <- function(Deaths = NULL,
   # TR: make sure IMR propagates
   imr_flag <- !is.na(IMR)
   # and use more consistent flags
-  mxflag   <- !is.null(nMx)
-  qxflag   <- !is.null(nqx)
+  mxflag <- !is.null(nMx)
+  qxflag <- !is.null(nqx)
   # 1) if lx given but not qx:
   if ((!qxflag) & (!is.null(lx))) {
-    nqx          <- lt_id_l_d(lx) / lx # Calculating dx/lx
-    nqx[1]       <- ifelse(imr_flag, IMR, nqx[1])
-    qxflag       <- TRUE
+    nqx <- lt_id_l_d(lx) / lx # Calculating dx/lx
+    nqx[1] <- ifelse(imr_flag, IMR, nqx[1])
+    qxflag <- TRUE
   }
   # 2) if still no nqx then make sure we have or can get nMx
   if ((!qxflag) & (!mxflag)) {
     stopifnot((!is.null(Deaths)) & (!is.null(Exposures)))
-    nMx          <- Deaths / Exposures
-    mxflag       <- TRUE
+    nMx <- Deaths / Exposures
+    mxflag <- TRUE
   }
 
   # axmethod       <- tolower(axmethod)
@@ -270,44 +283,45 @@ lt_abridged <- function(Deaths = NULL,
 
   # take care of ax first, two ways presently
   if (!mxflag) {
-    nqx[1]       <- ifelse(imr_flag, IMR, nqx[1])
+    nqx[1] <- ifelse(imr_flag, IMR, nqx[1])
 
     # TR: expedient hack
     nqx[nqx > 1] <- 1
 
     # TR: note q0 likely different from IMR. In this case use IMR
-    nAx          <- lt_id_morq_a(
-                      nqx = nqx,
-                      axmethod = axmethod,
-                      Age = Age,
-                      AgeInt = AgeInt,
-                      a0rule = a0rule,
-                      Sex = Sex,
-                      region = region,
-                      OAG = OAG,
-                      mod = mod,
-                      IMR = IMR,
-                      SRB = SRB,
-                      extrapLaw = extrapLaw,
-                      extrapFrom = extrapFrom,
-                      extrapFit = extrapFit
-                      )
+    nAx <- lt_id_morq_a(
+      nqx = nqx,
+      axmethod = axmethod,
+      Age = Age,
+      AgeInt = AgeInt,
+      a0rule = a0rule,
+      Sex = Sex,
+      region = region,
+      OAG = OAG,
+      mod = mod,
+      IMR = IMR,
+      SRB = SRB,
+      extrapLaw = extrapLaw,
+      extrapFrom = extrapFrom,
+      extrapFit = extrapFit
+    )
   } else {
-    nAx          <- lt_id_morq_a(
-                      nMx = nMx,
-                      axmethod = axmethod,
-                      Age = Age,
-                      AgeInt = AgeInt,
-                      a0rule = a0rule,
-                      Sex = Sex,
-                      region = region,
-                      OAG = OAG,
-                      mod = mod,
-                      IMR = IMR,
-                      SRB = SRB,
-                      extrapLaw = extrapLaw,
-                      extrapFrom = extrapFrom,
-                      extrapFit = extrapFit)
+    nAx <- lt_id_morq_a(
+      nMx = nMx,
+      axmethod = axmethod,
+      Age = Age,
+      AgeInt = AgeInt,
+      a0rule = a0rule,
+      Sex = Sex,
+      region = region,
+      OAG = OAG,
+      mod = mod,
+      IMR = IMR,
+      SRB = SRB,
+      extrapLaw = extrapLaw,
+      extrapFrom = extrapFrom,
+      extrapFit = extrapFit
+    )
   }
   # TR, these nAx ought to turn out to be the same...
 
@@ -323,111 +337,109 @@ lt_abridged <- function(Deaths = NULL,
   #                     IMR = IMR)
   # }
   # TR: in the case that nMx is missing, then we must have nqx by now
-  if (!mxflag){
+  if (!mxflag) {
     # TR note, if OAG, then final nMx is NA here!
-    nMx          <- lt_id_qa_m(nqx = nqx,
-                               nax = nAx,
-                               AgeInt = AgeInt)
+    nMx <- lt_id_qa_m(nqx = nqx, nax = nAx, AgeInt = AgeInt)
   }
   # now we have all three, [mx,ax,qx] guaranteed.
 
-  OA             <- max(Age)
+  OA <- max(Age)
   # TR: save for later, in case OAG preserved
   # TR: 5-1-2020, having doubts re this, can also
   # back out momega from extrapolation, and this would
   # handle closeout agreement in case of nqx inputs
   if (OAG & OAnew == OA & mxflag) {
-    momega       <- nMx[length(nMx)]
+    momega <- nMx[length(nMx)]
   }
   # --------------------------------
-  
-  if (max(Age) < 130){
+
+  if (max(Age) < 130) {
     # begin extrapolation:
     # TR: 13 Oct 2018. always extrapolate to 130 no matter what,
     # then truncate to OAnew in all cases. This will ensure more robust closeouts
     # and an e(x) that doesn't depend on OAnew. 130 is used similarly by HMD.
-    x_extr         <- seq(extrapFrom, 130, by = 5)
-  
-    Mxnew          <- lt_rule_m_extrapolate(
-                        x = Age,
-                        mx = nMx,
-                        x_fit = extrapFit,
-                        x_extr = x_extr,
-                        law = extrapLaw,
-                        ...)
-  
-    nMxext         <- Mxnew$values
-    Age2           <- names2age(nMxext)
-  
-    keepi          <- Age2 < extrapFrom
-    nMxext[keepi]  <- nMx[Age < extrapFrom]
-    nMx            <- nMxext
-    Age            <- Age2
-  }
-  AgeInt         <- age2int(
-                      Age,
-                      OAG = TRUE,
-                      OAvalue = max(AgeInt, na.rm = TRUE))
-  # redo ax and qx for extended ages
-  nAx            <- lt_id_morq_a(
-                      nMx = nMx,
-                      axmethod = axmethod,
-                      Age = Age,
-                      AgeInt = AgeInt,
-                      a0rule = a0rule,
-                      Sex = Sex,
-                      region = region,
-                      OAG = TRUE,
-                      mod = mod,
-                      IMR = IMR,
-                      SRB = SRB)
+    x_extr <- seq(extrapFrom, 130, by = 5)
 
-  nqx            <- lt_id_ma_q(
-                      nMx = nMx,
-                      nax = nAx,
-                      AgeInt = AgeInt,
-                      closeout = TRUE,
-                      IMR = IMR)
+    Mxnew <- lt_rule_m_extrapolate(
+      x = Age,
+      mx = nMx,
+      x_fit = extrapFit,
+      x_extr = x_extr,
+      law = extrapLaw,
+      ...
+    )
+
+    nMxext <- Mxnew$values
+    Age2 <- names2age(nMxext)
+
+    keepi <- Age2 < extrapFrom
+    nMxext[keepi] <- nMx[Age < extrapFrom]
+    nMx <- nMxext
+    Age <- Age2
+  }
+  AgeInt <- age2int(
+    Age,
+    OAG = TRUE,
+    OAvalue = max(AgeInt, na.rm = TRUE)
+  )
+  # redo ax and qx for extended ages
+  nAx <- lt_id_morq_a(
+    nMx = nMx,
+    axmethod = axmethod,
+    Age = Age,
+    AgeInt = AgeInt,
+    a0rule = a0rule,
+    Sex = Sex,
+    region = region,
+    OAG = TRUE,
+    mod = mod,
+    IMR = IMR,
+    SRB = SRB
+  )
+
+  nqx <- lt_id_ma_q(
+    nMx = nMx,
+    nax = nAx,
+    AgeInt = AgeInt,
+    closeout = TRUE,
+    IMR = IMR
+  )
 
   # one more step: make sure M0 agrees with
   # q0 and a0, which may have been determined by IMR parameter
   nMx[1] <- lt_id_qa_m(nqx = nqx[1], nax = nAx[1], AgeInt = 1)
 
-
   # end extrapolation
   # ---------------------------------
 
   # TR: the lifetable is the shortest part of this code!
-  lx            <- lt_id_q_l(nqx, radix = radix)
-  ndx           <- lt_id_l_d(lx)
-  nLx           <- lt_id_lda_L(lx = lx,
-                               ndx = ndx,
-                               nax = nAx,
-                               AgeInt = AgeInt)
-  Tx            <- lt_id_L_T(nLx)
-  ex            <- Tx / lx
+  lx <- lt_id_q_l(nqx, radix = radix)
+  ndx <- lt_id_l_d(lx)
+  nLx <- lt_id_lda_L(lx = lx, ndx = ndx, nax = nAx, AgeInt = AgeInt)
+  Tx <- lt_id_L_T(nLx)
+  ex <- Tx / lx
 
   # TR: now cut down due to closeout method (added 11 Oct 2018)
-  ind           <- Age <= OAnew
-  Age           <- Age[ind]
-  AgeInt        <- AgeInt[ind]
-  nAx           <- nAx[ind]
-  nMx           <- nMx[ind]
-  nqx           <- nqx[ind]
+  ind <- Age <= OAnew
+  Age <- Age[ind]
+  AgeInt <- AgeInt[ind]
+  nAx <- nAx[ind]
+  nMx <- nMx[ind]
+  nqx <- nqx[ind]
 
-  lx            <- lx[ind]
+  lx <- lx[ind]
   # recalc dx from chopped lx
-  ndx           <- lt_id_l_d(lx)
-  nLx           <- nLx[ind]
-  Tx            <- Tx[ind]
-  ex            <- ex[ind]
+  ndx <- lt_id_l_d(lx)
+  nLx <- nLx[ind]
+  Tx <- Tx[ind]
+  ex <- ex[ind]
 
   # some closeout considerations
-  N          <- length(nqx)
-  nqx[N]     <- 1
-  nLx[N]     <- Tx[N]
-  nAx[N]     <- ex[N]
-  AgeInt[N]  <- NA
+  N <- length(nqx)
+  nqx[N] <- 1
+  nLx[N] <- Tx[N]
+  nAx[N] <- ex[N]
+  AgeInt[N] <- NA
   # TR: https://github.com/timriffe/DemoTools/issues/83
   # (Added 3 Oct 2019)
   if (OAG) {
@@ -435,15 +447,15 @@ lt_abridged <- function(Deaths = NULL,
       nMx[N] <- momega
     } else {
       # Otherwise inner coherence
-      nMx[N] <-  lx[N] / Tx[N]
+      nMx[N] <- lx[N] / Tx[N]
     }
   } else {
-    nMx[N]   <-  lx[N] / Tx[N]
+    nMx[N] <- lx[N] / Tx[N]
   }
 
   Sx <- c(lt_id_Ll_S(nLx, lx, Age, AgeInt, N = 5), 0.0)
   names(Sx) <- NULL
-  
+
   # output is an unrounded, unsmoothed lifetable
   out <- data.frame(
     Age = Age,
